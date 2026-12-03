@@ -1,5 +1,9 @@
 name: Linux CI
 on: [push, pull_request]
+# What: Limit GITHUB_TOKEN to read-only repo contents
+# Why: Job only checks out and runs docker; least privilege
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
