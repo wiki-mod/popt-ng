@@ -31,6 +31,11 @@ set(CMAKE_C_EXTENSIONS ON)
 include(CheckSymbolExists)
 include(CheckIncludeFile)
 
+# What: Expose GNU extensions to checks and sources
+# Why: secure_getenv() is only declared with _GNU_SOURCE
+add_compile_definitions(_GNU_SOURCE)
+list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+
 function(chkdef func inc)
 	string(TOUPPER ${func} FUNC)
 	set(HAVENAME HAVE_${FUNC})
@@ -53,7 +58,6 @@ function(chkhdr inc req)
 	endif()
 endfunction()
 
-chkdef(stpcpy string.h)
 chkdef(strerror string.h)
 chkdef(getuid unistd.h)
 chkdef(geteuid unistd.h)
@@ -62,8 +66,6 @@ chkdef(secure_getenv stdlib.h)
 chkdef(__secure_getenv stdlib.h)
 chkdef(setreuid unistd.h)
 chkdef(setuid unistd.h)
-chkdef(stpcpy string.h)
-chkdef(strerror string)
 chkdef(vasprintf stdio.h)
 chkdef(srandom stdlib.h)
 chkdef(glob_pattern_p glob.h)

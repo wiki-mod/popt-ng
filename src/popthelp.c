@@ -277,32 +277,20 @@ static void singleOptionHelp(FILE * fp, columns_t columns,
     int prtshort = (int)(isprint((int)opt->shortName) && opt->shortName != ' ');
     size_t helpLength;
     char * defs = NULL;
-    char * left;
-    size_t nb = maxLeftCol + 1;
+    char * left = NULL;
     int displaypad = 0;
-
-    /* Make sure there's more than enough room in target buffer. */
-    if (opt->longName)	nb += strlen(opt->longName);
-    if (F_ISSET(opt, TOGGLE)) nb += sizeof("[no]") - 1;
-    if (argDescrip)	nb += strlen(argDescrip);
-
-    left = malloc(nb);
-    if (left == NULL) return;	/* XXX can't happen */
-    left[0] = '\0';
-    left[maxLeftCol] = '\0';
 
 #define	prtlong	(opt->longName != NULL)	/* XXX splint needs a clue */
     if (!(prtshort || prtlong))
 	goto out;
+    /* What: Format the option column; NULL left on ENOMEM
+       Why: Bounded formatting, no hand-counted buffer size */
     if (prtshort && prtlong) {
 	const char *dash = F_ISSET(opt, ONEDASH) ? "-" : "--";
-	left[0] = '-';
-	left[1] = opt->shortName;
-	(void) stpcpy(stpcpy(stpcpy(left+2, ", "), dash), opt->longName);
+	(void) POPT_asprintf(&left, "-%c, %s%s",
+			opt->shortName, dash, opt->longName);
     } else if (prtshort) {
-	left[0] = '-';
-	left[1] = opt->shortName;
-	left[2] = '\0';
+	(void) POPT_asprintf(&left, "-%c", opt->shortName);
     } else if (prtlong) {
 	/* XXX --long always padded for alignment with/without "-X, ". */
 	const char *dash = poptArgType(opt) == POPT_ARG_MAINCALL ? ""
@@ -318,67 +306,37 @@ static void singleOptionHelp(FILE * fp, columns_t columns,
 	    }
 	} else
 	    toggle = "";
-	(void) stpcpy(stpcpy(stpcpy(stpcpy(left, "    "), dash), toggle), longName);
+	(void) POPT_asprintf(&left, "    %s%s%s", dash, toggle, longName);
     }
 #undef	prtlong
+    if (left == NULL)
+	goto out;
 
     if (argDescrip) {
-	char * le = left + strlen(left);
-
-	if (F_ISSET(opt, OPTIONAL))
-	    *le++ = '[';
+	const char * sep = "";
+	const char * arg = "";
+	const int optional = F_ISSET(opt, OPTIONAL);
+	char * t = NULL;
 
 	/* Choose type of output */
 	if (F_ISSET(opt, SHOW_DEFAULT)) {
 	    defs = singleOptionDefaultValue(opt, translation_domain);
 	    if (defs) {
-		char * t = malloc((help ? strlen(help) : 0) +
-				strlen(defs) + sizeof(" "));
-		if (t) {
-		    char * te = t;
-		    if (help)
-			te = stpcpy(te, help);
-		    *te++ = ' ';
-		    strcpy(te, defs);
+		/* What: Replace defs with "help defs"; keep defs on ENOMEM
+		   Why: Bounded formatting, no hand-counted buffer size */
+		if (POPT_asprintf(&t, "%s %s", help ? help : "", defs) >= 0
+		 && t != NULL) {
 		    defs = _free(defs);
 		    defs = t;
 		}
+		t = NULL;
 	    }
 	}
 
 	if (opt->argDescrip == NULL) {
 	    switch (poptArgType(opt)) {
 	    case POPT_ARG_NONE:
-		break;
 	    case POPT_ARG_VAL:
-#ifdef	NOTNOW	/* XXX pug ugly nerdy output */
-	    {	long aLong = opt->val;
-		int ops = F_ISSET(opt, LOGICALOPS);
-		int negate = F_ISSET(opt, NOT);
-
-		/* Don't bother displaying typical values */
-		if (!ops && (aLong == 0L || aLong == 1L || aLong == -1L))
-		    break;
-		*le++ = '[';
-		switch (ops) {
-		case POPT_ARGFLAG_OR:
-		    *le++ = '|';
-		    break;
-		case POPT_ARGFLAG_AND:
-		    *le++ = '&';
-		    break;
-		case POPT_ARGFLAG_XOR:
-		    *le++ = '^';
-		    break;
-		default:
-		    break;
-		}
-		*le++ = (opt->longName != NULL ? '=' : ' ');
-		if (negate) *le++ = '~';
-		le += sprintf(le, (ops ? "0x%lx" : "%ld"), aLong);
-		*le++ = ']';
-	    }
-#endif
 		break;
 	    case POPT_ARG_INT:
 	    case POPT_ARG_SHORT:
@@ -387,28 +345,30 @@ static void singleOptionHelp(FILE * fp, columns_t columns,
 	    case POPT_ARG_FLOAT:
 	    case POPT_ARG_DOUBLE:
 	    case POPT_ARG_STRING:
-		*le++ = (opt->longName != NULL ? '=' : ' ');
-		le = stpcpy(le, argDescrip);
+		sep = (opt->longName != NULL ? "=" : " ");
+		arg = argDescrip;
 		break;
 	    default:
 		break;
 	    }
 	} else {
-	    char *leo;
-
 	    /* XXX argDescrip[0] determines "--foo=bar" or "--foo bar". */
 	    if (!strchr(" =(", argDescrip[0]))
-		*le++ = ((poptArgType(opt) == POPT_ARG_MAINCALL) ? ' ' :
-			 (poptArgType(opt) == POPT_ARG_ARGV) ? ' ' :
-			 opt->longName == NULL ? ' ' : '=');
-	    le = stpcpy(leo = le, argDescrip);
+		sep = ((poptArgType(opt) == POPT_ARG_MAINCALL) ? " " :
+			 (poptArgType(opt) == POPT_ARG_ARGV) ? " " :
+			 opt->longName == NULL ? " " : "=");
+	    arg = argDescrip;
 
 	    /* Adjust for (possible) wide characters. */
-	    displaypad = (int)((le - leo) - stringDisplayWidth(argDescrip));
+	    displaypad = (int)(strlen(argDescrip) - stringDisplayWidth(argDescrip));
 	}
-	if (F_ISSET(opt, OPTIONAL))
-	    *le++ = ']';
-	*le = '\0';
+	/* What: Append [sep arg] to the option column; skip on ENOMEM
+	   Why: Bounded formatting, no hand-counted buffer size */
+	if (POPT_asprintf(&t, "%s%s%s%s%s", left, optional ? "[" : "",
+			sep, arg, optional ? "]" : "") < 0 || t == NULL)
+	    goto out;
+	free(left);
+	left = t;
     }
 
     if (help)

@@ -633,7 +633,8 @@ information in text files.
 .SS "1. SPECIFYING ALIASES"
 .RI "Aliases are normally specified in two places: " /etc/popt 
 .RB "and the " .popt " file in the user's home directory (found through "
-.RB "the " HOME " environment variable). Both files have the same format, "
+.RB "the " HOME " environment variable, which is ignored in set-user-ID "
+and set-group-ID programs). Both files have the same format,
 an arbitrary number of lines formatted like this:
 .sp
 .IB appname " alias " newoption "" " expansion"
